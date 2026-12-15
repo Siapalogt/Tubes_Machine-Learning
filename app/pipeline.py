@@ -1,11 +1,12 @@
-"""Pipeline inferensi DokterTomat: resize, segmentasi CIELAB+Otsu, ekstraksi 35 fitur, scaling, dan prediksi."""
+"""Pipeline inferensi DokterTomat: validasi citra, resize, segmentasi CIELAB+Otsu, ekstraksi 35 fitur, scaling, dan prediksi."""
 
+import io
 from pathlib import Path
 import cv2
 import joblib
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 try:
     from skimage.feature import graycomatrix as _sk_graycomatrix
@@ -19,6 +20,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BASE_DIR / "models"
 OUTPUTS_DIR = BASE_DIR / "outputs"
 
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+MIN_OBJECT_RATIO_PERCENT = 1.0
+MIN_CONFIDENCE_PERCENT = 25.0
+
 FEATURE_NAMES = [
     "R_mean", "R_std", "G_mean", "G_std", "B_mean", "B_std",
     "H_mean", "H_std", "S_mean", "S_std", "V_mean", "V_std",
@@ -31,13 +36,55 @@ FEATURE_NAMES = [
 ]
 
 CLASS_METADATA = {
-    0: {"name": "Bushy Stunt Virus", "display": "Bushy Stunt Leaf", "organ": "Daun", "status": "Berpenyakit"},
-    1: {"name": "Early Blight Leaf", "display": "Early Blight Leaf", "organ": "Daun", "status": "Berpenyakit"},
-    2: {"name": "Healthy Fruits", "display": "Healthy Fruit", "organ": "Buah", "status": "Sehat"},
-    3: {"name": "Healthy Leaf", "display": "Healthy Leaf", "organ": "Daun", "status": "Sehat"},
-    4: {"name": "Late Blight leaf", "display": "Late Blight Leaf", "organ": "Daun", "status": "Berpenyakit"},
-    5: {"name": "Leaf Curl Virus", "display": "Leaf Curl Leaf", "organ": "Daun", "status": "Berpenyakit"},
-    6: {"name": "Target Spot Fruits", "display": "Target Spot Fruit", "organ": "Buah", "status": "Berpenyakit"},
+    0: {
+        "name": "Bushy Stunt Virus",
+        "display": "Bushy Stunt Leaf",
+        "condition_name": "Virus Kerdil pada Daun (Bushy Stunt Leaf)",
+        "organ": "Daun",
+        "status": "Berpenyakit",
+    },
+    1: {
+        "name": "Early Blight Leaf",
+        "display": "Early Blight Leaf",
+        "condition_name": "Bercak Kering / Hawar Awal Daun (Early Blight Leaf)",
+        "organ": "Daun",
+        "status": "Berpenyakit",
+    },
+    2: {
+        "name": "Healthy Fruits",
+        "display": "Healthy Fruit",
+        "condition_name": "Buah Tomat Sehat (Healthy Fruit)",
+        "organ": "Buah",
+        "status": "Sehat",
+    },
+    3: {
+        "name": "Healthy Leaf",
+        "display": "Healthy Leaf",
+        "condition_name": "Daun Tomat Sehat (Healthy Leaf)",
+        "organ": "Daun",
+        "status": "Sehat",
+    },
+    4: {
+        "name": "Late Blight leaf",
+        "display": "Late Blight Leaf",
+        "condition_name": "Hawar Daun (Late Blight Leaf)",
+        "organ": "Daun",
+        "status": "Berpenyakit",
+    },
+    5: {
+        "name": "Leaf Curl Virus",
+        "display": "Leaf Curl Leaf",
+        "condition_name": "Virus Keriting Daun (Leaf Curl Leaf)",
+        "organ": "Daun",
+        "status": "Berpenyakit",
+    },
+    6: {
+        "name": "Target Spot Fruits",
+        "display": "Target Spot Fruit",
+        "condition_name": "Bercak Target pada Buah (Target Spot Fruit)",
+        "organ": "Buah",
+        "status": "Berpenyakit",
+    },
 }
 
 
@@ -51,10 +98,25 @@ def load_artifacts(
     return model, scaler
 
 
+def open_rgb_image(image_source) -> Image.Image:
+    """Membuka file gambar/bytes/PIL Image ke RGB dengan koreksi orientasi EXIF."""
+    if isinstance(image_source, Image.Image):
+        img = image_source
+    elif isinstance(image_source, (bytes, bytearray)):
+        img = Image.open(io.BytesIO(image_source))
+    elif hasattr(image_source, "getvalue"):
+        img = Image.open(io.BytesIO(image_source.getvalue()))
+    else:
+        img = Image.open(image_source)
+
+    img = ImageOps.exif_transpose(img)
+    return img.convert("RGB")
+
+
 def prepare_rgb_image(image_input, target_size=(256, 256)) -> tuple[np.ndarray, np.ndarray]:
     """Mengubah PIL Image / array menjadi citra RGB asli dan versi resize 256x256."""
     if isinstance(image_input, Image.Image):
-        img_rgb = np.array(image_input.convert("RGB"))
+        img_rgb = np.array(ImageOps.exif_transpose(image_input).convert("RGB"))
     else:
         img_rgb = np.asarray(image_input)
         if img_rgb.ndim == 2:
@@ -261,9 +323,11 @@ def predict_from_features(features_dict: dict[str, float], model, scaler):
 
     pred_id = int(model.predict(scaled_df)[0])
     proba = model.predict_proba(scaled_df)[0]
+    class_ids = [int(c) for c in getattr(model, "classes_", range(len(proba)))]
+    proba_map = {cls_id: float(prob) for cls_id, prob in zip(class_ids, proba)}
 
     proba_rows = []
-    for cls_id, prob in enumerate(proba):
+    for cls_id, prob in proba_map.items():
         meta = CLASS_METADATA[cls_id]
         proba_rows.append({
             "y": cls_id,
@@ -275,4 +339,75 @@ def predict_from_features(features_dict: dict[str, float], model, scaler):
         })
 
     proba_df = pd.DataFrame(proba_rows).sort_values("Probabilitas (%)", ascending=False).reset_index(drop=True)
-    return pred_id, CLASS_METADATA[pred_id], float(proba[pred_id] * 100.0), proba_df
+    confidence = float(proba_map[pred_id] * 100.0)
+    return pred_id, CLASS_METADATA[pred_id], confidence, proba_df
+
+
+def classify_tomato_image(
+    image,
+    model,
+    scaler,
+    max_size_bytes: int = MAX_IMAGE_SIZE_BYTES,
+    min_object_ratio: float = MIN_OBJECT_RATIO_PERCENT,
+    min_confidence: float = MIN_CONFIDENCE_PERCENT,
+) -> dict:
+    """Antarmuka utama Backend sesuai PRD: menerima parameter `image` dan mengembalikan hasil siap tampil."""
+    if image is None:
+        return {
+            "ok": False,
+            "error": "Tidak ada foto yang dikirim. Silakan unggah foto daun atau buah tomat.",
+        }
+
+    # Validasi ukuran file bila input berupa bytes atau UploadedFile
+    raw_bytes = None
+    if isinstance(image, (bytes, bytearray)):
+        raw_bytes = bytes(image)
+    elif hasattr(image, "getvalue"):
+        raw_bytes = image.getvalue()
+
+    if raw_bytes is not None and len(raw_bytes) > max_size_bytes:
+        return {
+            "ok": False,
+            "error": "Ukuran foto melebihi batas maksimal 5 MB. Unggah ulang foto dengan ukuran lebih kecil.",
+        }
+
+    try:
+        pil_img = open_rgb_image(raw_bytes if raw_bytes is not None else image)
+    except (UnidentifiedImageError, OSError, ValueError):
+        return {
+            "ok": False,
+            "error": "Foto gagal diproses atau format tidak valid. Unggah ulang foto JPG, JPEG, atau PNG yang lebih jelas.",
+        }
+
+    _, img_256 = prepare_rgb_image(pil_img, target_size=(256, 256))
+    features, segmented_rgb, mask = extract_features_from_rgb(img_256)
+    object_ratio = float((mask > 0).sum() / mask.size * 100.0)
+
+    if object_ratio < min_object_ratio:
+        return {
+            "ok": False,
+            "error": "Objek daun atau buah tomat tidak dikenali. Unggah ulang foto yang lebih jelas dengan latar kontras.",
+        }
+
+    pred_id, meta, confidence, proba_df = predict_from_features(features, model, scaler)
+    confidence_clamped = float(max(0.0, min(100.0, confidence)))
+
+    if confidence_clamped < min_confidence:
+        return {
+            "ok": False,
+            "error": "Kondisi tomat pada foto belum dapat dikenali dengan pasti. Silakan unggah ulang foto yang lebih jelas.",
+        }
+
+    return {
+        "ok": True,
+        "error": None,
+        "class_id": pred_id,
+        "condition_name": meta["condition_name"],
+        "confidence": confidence_clamped,
+        "model_label": meta["name"],
+        "organ": meta["organ"],
+        "status": meta["status"],
+        "object_ratio": object_ratio,
+        "segmented_rgb": segmented_rgb,
+        "probabilities": proba_df,
+    }
