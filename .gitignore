@@ -1,0 +1,18 @@
+# Dataset citra mentah (ukuran besar, simpan lokal saja)
+Raw Dataset/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python & Jupyter caches
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.pytest_cache/
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db

@@ -37,7 +37,7 @@ FEATURE_NAMES = [
 
 CLASS_METADATA = {
     0: {
-        "name": "Bushy Stunt Virus",
+        "name": "Bushy Stunt Leaf",
         "display": "Bushy Stunt Leaf",
         "condition_name": "Virus Kerdil pada Daun (Bushy Stunt Leaf)",
         "organ": "Daun",
@@ -65,14 +65,14 @@ CLASS_METADATA = {
         "status": "Sehat",
     },
     4: {
-        "name": "Late Blight leaf",
+        "name": "Late Blight Leaf",
         "display": "Late Blight Leaf",
         "condition_name": "Hawar Daun (Late Blight Leaf)",
         "organ": "Daun",
         "status": "Berpenyakit",
     },
     5: {
-        "name": "Leaf Curl Virus",
+        "name": "Leaf Curl Leaf",
         "display": "Leaf Curl Leaf",
         "condition_name": "Virus Keriting Daun (Leaf Curl Leaf)",
         "organ": "Daun",
