@@ -2,18 +2,23 @@
 
 import base64
 import hashlib
+import importlib
 from html import escape
 from pathlib import Path
 
 import streamlit as st
 from PIL import UnidentifiedImageError
 
-from pipeline import (
-    MAX_IMAGE_SIZE_BYTES,
-    classify_tomato_image,
-    load_artifacts,
-    open_rgb_image,
-)
+import pipeline
+
+# Pastikan modul helper ikut dimuat ulang saat Streamlit Cloud melakukan hot-reload
+if not hasattr(pipeline, "MAX_IMAGE_SIZE_BYTES") or not hasattr(pipeline, "classify_tomato_image"):
+    pipeline = importlib.reload(pipeline)
+
+MAX_IMAGE_SIZE_BYTES = pipeline.MAX_IMAGE_SIZE_BYTES
+classify_tomato_image = pipeline.classify_tomato_image
+load_artifacts = pipeline.load_artifacts
+open_rgb_image = pipeline.open_rgb_image
 
 st.set_page_config(
     page_title="Klasifikasi Penyakit Tomat (Daun & Buah)",
