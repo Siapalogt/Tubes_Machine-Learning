@@ -1,4 +1,4 @@
-"""Aplikasi web Streamlit Klasifikasi Penyakit Tomat (Daun & Buah) sesuai PRD Tim UI."""
+"""Aplikasi web Streamlit Klasifikasi Penyakit Tomat (Daun & Buah) — Fokus Core Feature."""
 
 import base64
 import hashlib
@@ -12,7 +12,7 @@ from PIL import UnidentifiedImageError
 import pipeline
 
 # Pastikan modul helper ikut dimuat ulang saat Streamlit Cloud melakukan hot-reload
-if not hasattr(pipeline, "MAX_IMAGE_SIZE_BYTES") or not hasattr(pipeline, "classify_tomato_image"):
+if getattr(pipeline, "PIPELINE_VERSION", None) != "2.1":
     pipeline = importlib.reload(pipeline)
 
 MAX_IMAGE_SIZE_BYTES = pipeline.MAX_IMAGE_SIZE_BYTES
@@ -21,7 +21,7 @@ load_artifacts = pipeline.load_artifacts
 open_rgb_image = pipeline.open_rgb_image
 
 st.set_page_config(
-    page_title="Klasifikasi Penyakit Tomat (Daun & Buah)",
+    page_title="DokterTomat — Klasifikasi Penyakit Tomat (Daun & Buah)",
     page_icon="🍅",
     layout="wide",
 )
@@ -41,6 +41,13 @@ def get_logo_data() -> str | None:
     return None
 
 
+def reset_app_state():
+    """Mengosongkan unggahan foto dan hasil klasifikasi."""
+    st.session_state["classification_result"] = None
+    st.session_state["classification_digest"] = None
+    st.session_state["uploader_version"] = st.session_state.get("uploader_version", 0) + 1
+
+
 def inject_styles():
     st.markdown(
         """
@@ -55,6 +62,8 @@ def inject_styles():
             --tomato-bg: #fcf4f6;
             --tomato-green: #256f4f;
             --tomato-green-bg: #e9f4ee;
+            --tomato-amber: #9a5b13;
+            --tomato-amber-bg: #fef4e5;
             --tomato-red: #b83631;
             --tomato-red-bg: #fcede9;
         }
@@ -64,8 +73,8 @@ def inject_styles():
             font-family: Inter, ui-sans-serif, system-ui, sans-serif;
         }
         .block-container {
-            max-width: 1020px;
-            padding: 1.5rem 1.25rem 3rem;
+            max-width: 1040px;
+            padding: 1.4rem 1.25rem 2.5rem;
             margin: 0 auto;
         }
         [data-testid="stHeader"],
@@ -77,8 +86,8 @@ def inject_styles():
             display: flex;
             align-items: center;
             gap: 0.9rem;
-            padding: 1.15rem 1.35rem;
-            margin-bottom: 1.2rem;
+            padding: 1.1rem 1.35rem;
+            margin-bottom: 1.1rem;
             border: 1px solid var(--tomato-border);
             border-radius: 14px;
             background: #ffffff;
@@ -92,15 +101,15 @@ def inject_styles():
         .hero-title {
             margin: 0;
             color: var(--tomato-ink);
-            font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+            font-size: clamp(1.2rem, 2.2vw, 1.52rem);
             font-weight: 800;
             letter-spacing: 0.01em;
             line-height: 1.2;
         }
         .hero-subtitle {
-            margin: 0.3rem 0 0;
+            margin: 0.28rem 0 0;
             color: var(--tomato-muted);
-            font-size: 0.92rem;
+            font-size: 0.9rem;
         }
         .st-key-upload-card,
         .st-key-preview-card,
@@ -114,12 +123,12 @@ def inject_styles():
         .st-key-preview-card,
         .st-key-result-card,
         .st-key-result-card-loading {
-            min-height: 360px;
+            min-height: 410px;
         }
         .card-title {
             margin: 0 0 0.75rem;
             color: var(--tomato-ink);
-            font-size: 0.92rem;
+            font-size: 0.88rem;
             font-weight: 800;
             letter-spacing: 0.03em;
             text-transform: uppercase;
@@ -128,7 +137,7 @@ def inject_styles():
             border: 1.5px dashed #dcaabb;
             border-radius: 12px;
             background: var(--tomato-pink);
-            padding: 1rem 1.15rem;
+            padding: 0.95rem 1.15rem;
         }
         div[data-testid="stFileUploader"] button[data-testid="stBaseButton-secondary"] {
             border: 1px solid var(--tomato-ink) !important;
@@ -141,72 +150,174 @@ def inject_styles():
         div[data-testid="stFileUploader"] button[data-testid="stBaseButton-secondary"] span {
             color: #ffffff !important;
         }
-        .upload-hint {
-            margin: 0.45rem 0 0;
+        .upload-tips-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem 1rem;
+            margin-top: 0.55rem;
+            padding-top: 0.5rem;
+            border-top: 1px solid #f3e4e9;
             color: var(--tomato-muted);
-            font-size: 0.8rem;
+            font-size: 0.78rem;
+            line-height: 1.45;
+        }
+        .upload-tips-bar strong {
+            color: var(--tomato-ink);
         }
         .empty-box {
             display: flex;
             align-items: center;
             justify-content: center;
             text-align: center;
-            min-height: 255px;
+            min-height: 300px;
             padding: 1.25rem;
             border: 1px dashed var(--tomato-border);
             border-radius: 10px;
             background: var(--tomato-pink);
             color: var(--tomato-muted);
             font-size: 0.88rem;
-            line-height: 1.5;
+            line-height: 1.55;
         }
         .st-key-preview-card [data-testid="stImage"] img {
-            max-height: 265px;
+            max-height: 310px;
             object-fit: contain;
             border-radius: 10px;
             background: #faf6f7;
         }
-        .result-field {
-            margin: 0 0 0.9rem;
+        .badge-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin: 0.25rem 0 0.85rem;
+        }
+        .pill {
+            display: inline-block;
+            padding: 0.28rem 0.68rem;
+            border-radius: 99px;
+            font-size: 0.74rem;
+            font-weight: 700;
+        }
+        .pill-neutral {
+            background: var(--tomato-pink);
+            color: var(--tomato-ink);
+        }
+        .pill-healthy {
+            background: var(--tomato-green-bg);
+            color: var(--tomato-green);
+        }
+        .pill-sick {
+            background: var(--tomato-red-bg);
+            color: var(--tomato-red);
+        }
+        .pill-conf-high {
+            background: var(--tomato-green-bg);
+            color: var(--tomato-green);
+        }
+        .pill-conf-medium {
+            background: var(--tomato-amber-bg);
+            color: var(--tomato-amber);
+        }
+        .pill-conf-low {
+            background: var(--tomato-red-bg);
+            color: var(--tomato-red);
         }
         .result-label {
             display: block;
-            margin-bottom: 0.2rem;
+            margin-bottom: 0.15rem;
             color: var(--tomato-muted);
-            font-size: 0.78rem;
+            font-size: 0.74rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.03em;
         }
         .result-condition {
-            margin: 0;
+            margin: 0 0 0.35rem;
             color: var(--tomato-ink);
-            font-size: 1.32rem;
+            font-size: 1.28rem;
             font-weight: 800;
-            line-height: 1.3;
+            line-height: 1.28;
+        }
+        .conf-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-top: 0.15rem;
         }
         .result-confidence {
             margin: 0;
             color: var(--tomato-text);
-            font-size: 1.5rem;
+            font-size: 1.45rem;
             font-weight: 800;
             line-height: 1.2;
         }
-        .status-pill {
-            display: inline-block;
-            margin-top: 0.8rem;
-            padding: 0.35rem 0.75rem;
-            border-radius: 99px;
+        .conf-note {
+            margin: 0.3rem 0 0.85rem;
+            color: var(--tomato-muted);
             font-size: 0.78rem;
+            line-height: 1.45;
+        }
+        .guidance-box {
+            padding: 0.78rem 0.9rem;
+            margin: 0.7rem 0 0.9rem;
+            border: 1px solid var(--tomato-border);
+            border-radius: 10px;
+            background: #fdf9fa;
+            font-size: 0.81rem;
+            line-height: 1.5;
+            color: var(--tomato-text);
+        }
+        .guidance-box p {
+            margin: 0;
+        }
+        .guidance-box p + p {
+            margin-top: 0.45rem;
+        }
+        .guidance-box strong {
+            color: var(--tomato-ink);
+        }
+        .top3-section {
+            margin-top: 0.85rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid #f2e3e8;
+        }
+        .top3-title {
+            margin: 0 0 0.45rem;
+            color: var(--tomato-muted);
+            font-size: 0.74rem;
             font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
         }
-        .status-healthy {
-            background: var(--tomato-green-bg);
-            color: var(--tomato-green);
+        .top3-row {
+            margin-bottom: 0.45rem;
         }
-        .status-sick {
-            background: var(--tomato-red-bg);
-            color: var(--tomato-red);
+        .top3-meta {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.6rem;
+            font-size: 0.78rem;
+            color: var(--tomato-text);
+            margin-bottom: 0.2rem;
+        }
+        .top3-meta strong {
+            color: var(--tomato-ink);
+        }
+        .top3-track {
+            height: 6px;
+            border-radius: 99px;
+            background: var(--tomato-pink);
+            overflow: hidden;
+        }
+        .top3-fill {
+            height: 100%;
+            border-radius: 99px;
+            background: var(--tomato-ink);
+        }
+        .top3-fill-muted {
+            background: #c59aa9;
         }
         .st-key-detect-btn button[kind="primary"] {
             min-height: 48px;
@@ -231,8 +342,40 @@ def inject_styles():
         .st-key-detect-btn button span {
             color: #ffffff !important;
         }
+        .st-key-reset-btn button[kind="secondary"] {
+            min-height: 48px;
+            border: 1px solid var(--tomato-border) !important;
+            border-radius: 10px !important;
+            background: #ffffff !important;
+            color: var(--tomato-ink) !important;
+            font-size: 0.92rem !important;
+            font-weight: 700 !important;
+        }
+        .st-key-reset-btn button[kind="secondary"]:hover:not(:disabled) {
+            background: var(--tomato-pink) !important;
+            border-color: #dcaabb !important;
+        }
+        .st-key-reset-btn button[kind="secondary"]:disabled {
+            color: #b7a6ad !important;
+            opacity: 0.7;
+        }
         div[data-testid="stProgress"] > div > div > div {
             background-color: var(--tomato-ink) !important;
+        }
+        [data-testid="stExpander"] {
+            margin-top: 0.9rem;
+            border: 1px solid var(--tomato-border) !important;
+            border-radius: 12px !important;
+            background: #ffffff !important;
+        }
+        .disclaimer-footer {
+            margin-top: 1.35rem;
+            padding-top: 0.8rem;
+            border-top: 1px solid var(--tomato-border);
+            color: var(--tomato-muted);
+            font-size: 0.76rem;
+            text-align: center;
+            line-height: 1.45;
         }
         </style>
         """,
@@ -262,7 +405,7 @@ def render_header():
 
 
 def render_result_content(result: dict | None, has_valid_image: bool):
-    """Menampilkan isi kotak HASIL KLASIFIKASI (Kondisi, Keyakinan %, Progress Bar)."""
+    """Menampilkan isi kotak HASIL KLASIFIKASI (Kondisi, Keyakinan, Saran, Top-3)."""
     st.markdown('<div class="card-title">HASIL KLASIFIKASI</div>', unsafe_allow_html=True)
 
     if result is None:
@@ -287,51 +430,132 @@ def render_result_content(result: dict | None, has_valid_image: bool):
     confidence = float(result["confidence"])
     progress_ratio = max(0.0, min(1.0, confidence / 100.0))
     status = str(result.get("status", ""))
-    status_cls = "status-healthy" if status == "Sehat" else "status-sick"
     organ = str(result.get("organ", ""))
+    status_cls = "pill-healthy" if status == "Sehat" else "pill-sick"
 
+    conf_info = result.get("confidence_level", {})
+    conf_level = str(conf_info.get("level", ""))
+    conf_tone = str(conf_info.get("tone", "medium"))
+    conf_note = str(conf_info.get("note", ""))
+    conf_pill_cls = f"pill-conf-{conf_tone}"
+
+    description = str(result.get("description", ""))
+    recommendation = str(result.get("recommendation", ""))
+    top3 = result.get("top3", [])
+
+    # 1. Nama kondisi & badge Organ/Status
     st.markdown(
         f"""
-        <div class="result-field">
-            <span class="result-label">Kondisi</span>
-            <p class="result-condition">{escape(condition_name)}</p>
+        <span class="result-label">Kondisi Terdeteksi</span>
+        <p class="result-condition">{escape(condition_name)}</p>
+        <div class="badge-row">
+            <span class="pill pill-neutral">Organ: {escape(organ)}</span>
+            <span class="pill {status_cls}">Status: {escape(status)}</span>
         </div>
-        <div class="result-field">
-            <span class="result-label">Keyakinan</span>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # 2. Persentase Keyakinan + Tingkat Keyakinan + Progress Bar
+    st.markdown(
+        f"""
+        <span class="result-label">Keyakinan</span>
+        <div class="conf-header">
             <p class="result-confidence">{confidence:.1f}%</p>
+            <span class="pill {conf_pill_cls}">Keyakinan {escape(conf_level)}</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
     st.progress(progress_ratio)
+    if conf_note:
+        st.markdown(f'<p class="conf-note">{escape(conf_note)}</p>', unsafe_allow_html=True)
 
-    if status and organ:
+    # 3. Ringkasan Gejala & Saran Penanganan Awal
+    if description or recommendation:
         st.markdown(
-            f'<span class="status-pill {status_cls}">Organ: {escape(organ)} · Status: {escape(status)}</span>',
+            f"""
+            <div class="guidance-box">
+                <p><strong>Ringkasan:</strong> {escape(description)}</p>
+                <p><strong>Saran Awal:</strong> {escape(recommendation)}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # 4. Top-3 Kemungkinan Teratas (Ringkas)
+    if top3:
+        rows_html = []
+        for idx, item in enumerate(top3):
+            prob = max(0.0, min(100.0, float(item["probability"])))
+            fill_cls = "top3-fill" if idx == 0 else "top3-fill top3-fill-muted"
+            label_text = escape(str(item["condition_name"]))
+            prob_text = f"{prob:.1f}%"
+            name_html = f"<strong>{idx + 1}. {label_text}</strong>" if idx == 0 else f"{idx + 1}. {label_text}"
+            rows_html.append(
+                f'<div class="top3-row">'
+                f'<div class="top3-meta"><span>{name_html}</span><span><strong>{prob_text}</strong></span></div>'
+                f'<div class="top3-track"><div class="{fill_cls}" style="width:{prob:.2f}%"></div></div>'
+                f"</div>"
+            )
+        st.markdown(
+            '<div class="top3-section">'
+            '<p class="top3-title">3 Kemungkinan Teratas</p>'
+            f'{"".join(rows_html)}'
+            "</div>",
             unsafe_allow_html=True,
         )
 
 
+def render_segmentation_expander(result: dict | None):
+    """Expander opsional untuk melihat area objek hasil segmentasi CIELAB+Otsu."""
+    if not result or not result.get("ok") or result.get("segmented_rgb") is None:
+        return
+
+    obj_ratio = float(result.get("object_ratio", 0.0))
+    with st.expander("Lihat area objek yang dianalisis (Hasil Segmentasi)", expanded=False):
+        st.caption(
+            f"Sistem memisahkan objek daun/buah dari latar belakang sebelum klasifikasi "
+            f"(luas area objek terdeteksi: {obj_ratio:.1f}% dari citra 256×256 px)."
+        )
+        c1, c2 = st.columns(2, gap="medium")
+        with c1:
+            if result.get("image_256") is not None:
+                st.image(result["image_256"], caption="Citra Input (256 × 256 px)", width="stretch")
+        with c2:
+            st.image(result["segmented_rgb"], caption="Area Objek Tersegmentasi", width="stretch")
+
+
 def main():
+    st.session_state.setdefault("uploader_version", 0)
+    st.session_state.setdefault("classification_result", None)
+    st.session_state.setdefault("classification_digest", None)
+
     inject_styles()
     render_header()
     model, scaler = get_model_and_scaler()
 
-    # 1. Kotak Unggah Foto (JPG / JPEG / PNG, maks 5 MB)
+    # 1. Kotak Unggah Foto + Panduan Singkat 1 Baris
     with st.container(border=True, key="upload-card"):
         st.markdown('<div class="card-title">UNGGAH FOTO TOMAT</div>', unsafe_allow_html=True)
         uploaded_file = st.file_uploader(
             "Unggah foto daun atau buah tomat (JPG, JPEG, PNG)",
             type=["jpg", "jpeg", "png"],
+            key=f"tomato_uploader_{st.session_state['uploader_version']}",
             max_upload_size=5,
             label_visibility="collapsed",
         )
         st.markdown(
-            '<p class="upload-hint">Format yang didukung: JPG, JPEG, atau PNG · Ukuran maksimal 5 MB.</p>',
+            """
+            <div class="upload-tips-bar">
+                <span><strong>Format:</strong> JPG, JPEG, atau PNG · Maks. 5 MB</span>
+                <span><strong>Tips foto:</strong> 1 daun/buah fokus · cahaya cukup · latar polos/kontras</span>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
 
-    # Validasi file unggahan & sinkronisasi state hasil terhadap gambar aktif
+    # Validasi file unggahan & sinkronisasi state hasil terhadap foto aktif
     image_bytes = None
     preview_image = None
     upload_error = None
@@ -354,12 +578,12 @@ def main():
                     "Foto tidak dapat dibaca. Pastikan file berformat JPG, JPEG, atau PNG yang tidak rusak."
                 )
 
-    # Reset hasil lama jika foto dihapus atau diganti
     if st.session_state.get("classification_digest") != current_digest:
         st.session_state["classification_result"] = None
         st.session_state["classification_digest"] = current_digest
 
     has_valid_image = preview_image is not None and upload_error is None
+    has_any_input = uploaded_file is not None or st.session_state.get("classification_result") is not None
 
     if upload_error:
         st.error(upload_error)
@@ -385,15 +609,26 @@ def main():
     with col_result:
         result_slot = st.empty()
 
-    # 3. Tombol Utama "Deteksi Penyakit" (aktif hanya setelah foto valid diunggah)
+    # 3. Tombol Utama "Deteksi Penyakit" & Tombol Sekunder "Reset / Foto Baru"
     st.write("")
-    detect_clicked = st.button(
-        "Deteksi Penyakit",
-        key="detect-btn",
-        type="primary",
-        width="stretch",
-        disabled=not has_valid_image,
-    )
+    btn_detect_col, btn_reset_col = st.columns([3, 1], gap="small")
+    with btn_detect_col:
+        detect_clicked = st.button(
+            "Deteksi Penyakit",
+            key="detect-btn",
+            type="primary",
+            width="stretch",
+            disabled=not has_valid_image,
+        )
+    with btn_reset_col:
+        st.button(
+            "Reset / Foto Baru",
+            key="reset-btn",
+            type="secondary",
+            width="stretch",
+            disabled=not has_any_input,
+            on_click=reset_app_state,
+        )
 
     # 4. Indikator Loading & Pemanggilan Backend dengan parameter `image`
     if detect_clicked and has_valid_image:
@@ -408,12 +643,28 @@ def main():
                 st.session_state["classification_result"] = result
                 st.session_state["classification_digest"] = current_digest
 
+    current_result = st.session_state.get("classification_result")
+
     # Render kotak hasil klasifikasi akhir ke kolom kanan
     with result_slot.container(border=True, key="result-card"):
         render_result_content(
-            result=st.session_state.get("classification_result"),
+            result=current_result,
             has_valid_image=has_valid_image,
         )
+
+    # 5. Expander Transparansi Segmentasi (hanya tampil setelah ada hasil sukses)
+    render_segmentation_expander(current_result)
+
+    # 6. Disclaimer 1 Baris di Bawah
+    st.markdown(
+        """
+        <div class="disclaimer-footer">
+            Catatan: Hasil klasifikasi ini merupakan deteksi awal berbasis citra daun/buah tomat
+            dan bukan pengganti pemeriksaan agronomi secara langsung di lapangan.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BASE_DIR / "models"
 OUTPUTS_DIR = BASE_DIR / "outputs"
 
+PIPELINE_VERSION = "2.1"
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
 MIN_OBJECT_RATIO_PERCENT = 1.0
 MIN_CONFIDENCE_PERCENT = 25.0
@@ -42,6 +43,14 @@ CLASS_METADATA = {
         "condition_name": "Virus Kerdil pada Daun (Bushy Stunt Leaf)",
         "organ": "Daun",
         "status": "Berpenyakit",
+        "description": (
+            "Daun menunjukkan pola warna dan bentuk yang menyerupai gejala infeksi "
+            "virus kerdil (Tomato Bushy Stunt)."
+        ),
+        "recommendation": (
+            "Tandai atau pisahkan tanaman yang bergejala, jaga kebersihan alat tanam, "
+            "dan konsultasikan dengan penyuluh pertanian untuk penanganan lanjutan."
+        ),
     },
     1: {
         "name": "Early Blight Leaf",
@@ -49,6 +58,14 @@ CLASS_METADATA = {
         "condition_name": "Bercak Kering / Hawar Awal Daun (Early Blight Leaf)",
         "organ": "Daun",
         "status": "Berpenyakit",
+        "description": (
+            "Terdeteksi pola bercak gelap atau kecokelatan pada daun yang umum muncul "
+            "pada gejala hawar awal (Early Blight)."
+        ),
+        "recommendation": (
+            "Pangkas daun yang bergejala parah, hindari penyiraman langsung ke permukaan "
+            "daun agar kelembapan terkendali, dan pantau penyebaran ke daun lainnya."
+        ),
     },
     2: {
         "name": "Healthy Fruits",
@@ -56,6 +73,14 @@ CLASS_METADATA = {
         "condition_name": "Buah Tomat Sehat (Healthy Fruit)",
         "organ": "Buah",
         "status": "Sehat",
+        "description": (
+            "Permukaan buah tomat terlihat cerah dan merata tanpa indikasi bercak "
+            "penyakit yang menonjol."
+        ),
+        "recommendation": (
+            "Buah tampak sehat. Lanjutkan perawatan rutin, pemupukan seimbang, "
+            "dan pemantauan kondisi tanaman secara berkala."
+        ),
     },
     3: {
         "name": "Healthy Leaf",
@@ -63,6 +88,14 @@ CLASS_METADATA = {
         "condition_name": "Daun Tomat Sehat (Healthy Leaf)",
         "organ": "Daun",
         "status": "Sehat",
+        "description": (
+            "Warna dan tekstur daun tampak hijau segar tanpa indikasi bercak nekrosis "
+            "atau penggulungan abnormal."
+        ),
+        "recommendation": (
+            "Daun tampak sehat. Pertahankan pola penyiraman, nutrisi, dan sirkulasi "
+            "udara yang baik di sekitar tanaman."
+        ),
     },
     4: {
         "name": "Late Blight Leaf",
@@ -70,6 +103,14 @@ CLASS_METADATA = {
         "condition_name": "Hawar Daun (Late Blight Leaf)",
         "organ": "Daun",
         "status": "Berpenyakit",
+        "description": (
+            "Daun menunjukkan perubahan warna gelap dan bercak yang menyerupai gejala "
+            "hawar daun (Late Blight)."
+        ),
+        "recommendation": (
+            "Segera periksa tanaman di sekitarnya karena hawar daun cepat menyebar di "
+            "lingkungan lembap, singkirkan daun terinfeksi, dan minta saran penyuluh pertanian."
+        ),
     },
     5: {
         "name": "Leaf Curl Leaf",
@@ -77,6 +118,14 @@ CLASS_METADATA = {
         "condition_name": "Virus Keriting Daun (Leaf Curl Leaf)",
         "organ": "Daun",
         "status": "Berpenyakit",
+        "description": (
+            "Bentuk dan tekstur daun tampak menggulung atau mengeriting menyerupai "
+            "gejala virus keriting daun (Leaf Curl)."
+        ),
+        "recommendation": (
+            "Periksa keberadaan hama vektor (seperti kutu kebul) di balik daun, pisahkan "
+            "tanaman bergejala berat, dan lakukan pengendalian hama terpadu."
+        ),
     },
     6: {
         "name": "Target Spot Fruits",
@@ -84,8 +133,37 @@ CLASS_METADATA = {
         "condition_name": "Bercak Target pada Buah (Target Spot Fruit)",
         "organ": "Buah",
         "status": "Berpenyakit",
+        "description": (
+            "Permukaan buah menunjukkan pola bercak atau lekukan gelap yang menyerupai "
+            "gejala bercak target (Target Spot)."
+        ),
+        "recommendation": (
+            "Pisahkan buah yang bergejala agar tidak menular ke buah sehat, jaga kebersihan "
+            "area tanam, dan periksa juga kondisi daun pada tanaman yang sama."
+        ),
     },
 }
+
+
+def get_confidence_level(confidence: float) -> dict:
+    """Mengelompokkan skor keyakinan (0-100) ke tingkat kualitatif untuk UI."""
+    if confidence >= 80.0:
+        return {
+            "level": "Tinggi",
+            "tone": "high",
+            "note": "Ciri visual pada foto cocok kuat dengan kategori ini.",
+        }
+    if confidence >= 50.0:
+        return {
+            "level": "Sedang",
+            "tone": "medium",
+            "note": "Ciri visual cukup cocok; foto dengan cahaya lebih jelas dapat membantu memastikan.",
+        }
+    return {
+        "level": "Rendah",
+        "tone": "low",
+        "note": "Keyakinan masih rendah; disarankan memeriksa tanaman langsung atau mengunggah foto yang lebih jelas.",
+    }
 
 
 def load_artifacts(
@@ -398,16 +476,32 @@ def classify_tomato_image(
             "error": "Kondisi tomat pada foto belum dapat dikenali dengan pasti. Silakan unggah ulang foto yang lebih jelas.",
         }
 
+    top3 = []
+    for row in proba_df.head(3).to_dict("records"):
+        cid = int(row["y"])
+        cmeta = CLASS_METADATA[cid]
+        top3.append({
+            "class_id": cid,
+            "condition_name": cmeta["condition_name"],
+            "model_label": cmeta["name"],
+            "probability": float(max(0.0, min(100.0, row["Probabilitas (%)"]))),
+        })
+
     return {
         "ok": True,
         "error": None,
         "class_id": pred_id,
         "condition_name": meta["condition_name"],
         "confidence": confidence_clamped,
+        "confidence_level": get_confidence_level(confidence_clamped),
+        "description": meta["description"],
+        "recommendation": meta["recommendation"],
         "model_label": meta["name"],
         "organ": meta["organ"],
         "status": meta["status"],
         "object_ratio": object_ratio,
+        "image_256": img_256,
         "segmented_rgb": segmented_rgb,
+        "top3": top3,
         "probabilities": proba_df,
     }
